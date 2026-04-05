@@ -1,0 +1,870 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GenType — Attention Typeface</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.0.7/dist/blazeface.min.js"></script>
+  <style>
+    /* ── Reset & Base ─────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #080c10;
+      --panel:     #0d1219;
+      --border:    #1a2535;
+      --accent:    #00ff88;
+      --accent2:   #00c8ff;
+      --warn:      #ff6b35;
+      --dim:       #3a4a5a;
+      --text:      #c8dce8;
+      --text-dim:  #4a6070;
+      --glow:      0 0 20px rgba(0,255,136,.35);
+      --glow2:     0 0 20px rgba(0,200,255,.35);
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Courier New', Courier, monospace;
+      overflow: hidden;
+    }
+
+    /* ── Layout ───────────────────────────────────────────────── */
+    #app {
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      grid-template-rows: 48px 1fr;
+      height: 100vh;
+    }
+
+    /* ── Header ───────────────────────────────────────────────── */
+    #header {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      gap: 14px;
+    }
+    #header .logo {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: .12em;
+      color: var(--accent);
+      text-shadow: var(--glow);
+    }
+    #header .subtitle {
+      font-size: 11px;
+      color: var(--text-dim);
+      letter-spacing: .08em;
+    }
+    #header .spacer { flex: 1; }
+    #header .fps-badge {
+      font-size: 10px;
+      color: var(--text-dim);
+      letter-spacing: .06em;
+    }
+
+    /* ── Sidebar ──────────────────────────────────────────────── */
+    #sidebar {
+      border-right: 1px solid var(--border);
+      background: var(--panel);
+      padding: 18px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      overflow-y: auto;
+    }
+
+    .section-label {
+      font-size: 9px;
+      letter-spacing: .14em;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+
+    /* text input */
+    #textInput {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      padding: 8px 10px;
+      border-radius: 4px;
+      resize: none;
+      outline: none;
+      transition: border-color .2s;
+      min-height: 70px;
+    }
+    #textInput:focus { border-color: var(--accent2); }
+
+    /* webcam button */
+    #btnWebcam {
+      width: 100%;
+      padding: 9px;
+      border-radius: 4px;
+      border: 1px solid var(--accent);
+      background: transparent;
+      color: var(--accent);
+      font-family: inherit;
+      font-size: 12px;
+      letter-spacing: .08em;
+      cursor: pointer;
+      transition: background .2s, box-shadow .2s;
+    }
+    #btnWebcam:hover { background: rgba(0,255,136,.08); box-shadow: var(--glow); }
+    #btnWebcam.active {
+      background: rgba(0,255,136,.12);
+      border-color: var(--accent);
+      box-shadow: var(--glow);
+    }
+    #btnWebcam.error {
+      border-color: var(--warn);
+      color: var(--warn);
+    }
+
+    /* attention meter */
+    .meter-wrap {
+      position: relative;
+      height: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .meter-fill {
+      height: 100%;
+      border-radius: 4px;
+      transition: width .15s ease, background .3s ease;
+      background: var(--accent);
+    }
+    .meter-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 6px;
+    }
+    .meter-val {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--accent);
+      text-shadow: var(--glow);
+      line-height: 1;
+    }
+    .meter-unit { font-size: 10px; color: var(--text-dim); margin-left: 2px; }
+    .meter-state { font-size: 10px; letter-spacing: .08em; }
+    .state-high   { color: var(--accent); }
+    .state-medium { color: var(--accent2); }
+    .state-low    { color: var(--warn); }
+
+    /* manual slider */
+    #sliderWrap { display: flex; flex-direction: column; gap: 6px; }
+    #manualSlider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 2px;
+      background: var(--border);
+      outline: none;
+      cursor: pointer;
+    }
+    #manualSlider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px; height: 14px;
+      border-radius: 50%;
+      background: var(--accent2);
+      box-shadow: var(--glow2);
+      cursor: pointer;
+    }
+
+    /* toggles */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+    }
+    .toggle {
+      width: 32px; height: 18px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      position: relative;
+      transition: background .2s, border-color .2s;
+      cursor: pointer;
+    }
+    .toggle::after {
+      content: '';
+      position: absolute;
+      top: 2px; left: 2px;
+      width: 12px; height: 12px;
+      border-radius: 50%;
+      background: var(--dim);
+      transition: transform .2s, background .2s;
+    }
+    .toggle.on {
+      background: rgba(0,200,255,.12);
+      border-color: var(--accent2);
+    }
+    .toggle.on::after {
+      transform: translateX(14px);
+      background: var(--accent2);
+    }
+
+    /* size control */
+    .size-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+    }
+    .size-row span { flex: 1; }
+    .size-btn {
+      width: 24px; height: 24px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      border-radius: 3px;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: border-color .15s;
+    }
+    .size-btn:hover { border-color: var(--accent2); }
+    .size-val {
+      font-size: 13px;
+      color: var(--accent2);
+      min-width: 24px;
+      text-align: center;
+    }
+
+    /* status line */
+    #statusLine {
+      font-size: 9px;
+      color: var(--text-dim);
+      letter-spacing: .07em;
+      min-height: 13px;
+    }
+    #statusLine.ok   { color: var(--accent); }
+    #statusLine.err  { color: var(--warn); }
+
+    /* webcam preview (hidden, just for capture) */
+    #videoEl {
+      position: absolute;
+      width: 320px; height: 240px;
+      top: -9999px; left: -9999px;
+      pointer-events: none;
+    }
+
+    /* ── Main Canvas Area ─────────────────────────────────────── */
+    #main {
+      position: relative;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    #glCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* scan-line overlay */
+    #main::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 3px,
+        rgba(0,0,0,.06) 3px,
+        rgba(0,0,0,.06) 4px
+      );
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* hint overlay */
+    #hint {
+      position: absolute;
+      bottom: 18px;
+      right: 20px;
+      font-size: 10px;
+      color: var(--text-dim);
+      letter-spacing: .07em;
+      z-index: 3;
+      text-align: right;
+      line-height: 1.7;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- Header -->
+  <header id="header">
+    <span class="logo">GENTYPE</span>
+    <span class="subtitle">attention-driven generative typeface</span>
+    <span class="spacer"></span>
+    <span class="fps-badge" id="fpsBadge">-- fps</span>
+  </header>
+
+  <!-- Sidebar -->
+  <aside id="sidebar">
+
+    <!-- Text input -->
+    <div>
+      <div class="section-label">text</div>
+      <textarea id="textInput" spellcheck="false">concentration</textarea>
+    </div>
+
+    <!-- Webcam -->
+    <div>
+      <div class="section-label">attention source</div>
+      <button id="btnWebcam">&#9654; start webcam</button>
+      <div style="height:8px"></div>
+      <div id="statusLine">model not loaded</div>
+    </div>
+
+    <!-- Attention meter -->
+    <div>
+      <div class="meter-label">
+        <div>
+          <span class="meter-val" id="attVal">0</span><span class="meter-unit">%</span>
+        </div>
+        <span class="meter-state state-low" id="attState">UNFOCUSED</span>
+      </div>
+      <div class="meter-wrap">
+        <div class="meter-fill" id="meterFill" style="width:0%"></div>
+      </div>
+    </div>
+
+    <!-- Manual slider -->
+    <div id="sliderWrap">
+      <div class="section-label">manual override (demo mode)</div>
+      <input type="range" id="manualSlider" min="0" max="100" value="0" />
+    </div>
+
+    <!-- Char size -->
+    <div>
+      <div class="section-label">binary digit size</div>
+      <div class="size-row">
+        <span>size</span>
+        <button class="size-btn" id="sizeDown">−</button>
+        <span class="size-val" id="sizeVal">14</span>
+        <button class="size-btn" id="sizeUp">+</button>
+      </div>
+    </div>
+
+    <!-- Toggles -->
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="section-label">display</div>
+      <label class="toggle-row">
+        <span>show raw binary</span>
+        <div class="toggle" id="togRaw"></div>
+      </label>
+      <label class="toggle-row">
+        <span>color by bit</span>
+        <div class="toggle on" id="togColor"></div>
+      </label>
+      <label class="toggle-row">
+        <span>grid snap</span>
+        <div class="toggle on" id="togSnap"></div>
+      </label>
+    </div>
+
+  </aside>
+
+  <!-- Canvas -->
+  <main id="main">
+    <canvas id="glCanvas"></canvas>
+    <div id="hint">
+      high attention → sharp binary<br>
+      low attention → scatter &amp; fade
+    </div>
+  </main>
+
+</div>
+
+<!-- hidden video element for webcam capture -->
+<video id="videoEl" autoplay playsinline muted></video>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════════════
+const state = {
+  text: 'concentration',
+  attention: 0,          // 0–100 (displayed / interpolated)
+  rawAttention: 0,       // raw from detector or slider
+  webcamActive: false,
+  modelLoaded: false,
+  model: null,
+  stream: null,
+  charSize: 14,
+  showRaw: false,
+  colorByBit: true,
+  gridSnap: true,
+
+  // per-digit physics
+  digits: [],            // array of DigitParticle
+  lastText: '',
+  needsRebuild: true,
+
+  // animation
+  lastFrame: 0,
+  frameCount: 0,
+  fpsTime: 0,
+};
+
+// ═══════════════════════════════════════════════════════════════
+//  DOM REFS
+// ═══════════════════════════════════════════════════════════════
+const canvas   = document.getElementById('glCanvas');
+const ctx      = canvas.getContext('2d');
+const video    = document.getElementById('videoEl');
+const btnCam   = document.getElementById('btnWebcam');
+const statusEl = document.getElementById('statusLine');
+const attVal   = document.getElementById('attVal');
+const attState = document.getElementById('attState');
+const meterFill= document.getElementById('meterFill');
+const textInput= document.getElementById('textInput');
+const slider   = document.getElementById('manualSlider');
+const fpsBadge = document.getElementById('fpsBadge');
+const sizeVal  = document.getElementById('sizeVal');
+const sizeUp   = document.getElementById('sizeUp');
+const sizeDown = document.getElementById('sizeDown');
+const togRaw   = document.getElementById('togRaw');
+const togColor = document.getElementById('togColor');
+const togSnap  = document.getElementById('togSnap');
+
+// ═══════════════════════════════════════════════════════════════
+//  UTILITIES
+// ═══════════════════════════════════════════════════════════════
+function charToBinary(ch) {
+  return ch.charCodeAt(0).toString(2).padStart(8, '0');
+}
+
+function textToBinaryRows(text) {
+  // returns array of { char, binary: '01100110' }
+  return text.split('').map(ch => ({
+    char: ch,
+    binary: charToBinary(ch),
+  }));
+}
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function randBetween(a, b) { return a + Math.random() * (b - a); }
+
+// ═══════════════════════════════════════════════════════════════
+//  DIGIT PARTICLE
+// ═══════════════════════════════════════════════════════════════
+class DigitParticle {
+  constructor(bit, baseX, baseY, charIndex, bitIndex, isOne) {
+    this.bit       = bit;        // '0' or '1'
+    this.baseX     = baseX;
+    this.baseY     = baseY;
+    this.x         = baseX;
+    this.y         = baseY;
+    this.charIndex = charIndex;
+    this.bitIndex  = bitIndex;
+    this.isOne     = isOne;
+
+    // physics
+    this.vx = 0;
+    this.vy = 0;
+    this.angle    = 0;
+    this.opacity  = 1;
+    this.targetX  = baseX;
+    this.targetY  = baseY;
+    this.targetAngle   = 0;
+    this.targetOpacity = 1;
+    // individual jitter seed
+    this.seed = Math.random() * Math.PI * 2;
+    this.jitterFreq = 0.5 + Math.random() * 1.5;
+  }
+
+  update(attention, time) {
+    const t = time * 0.001; // seconds
+
+    // attention brackets: 0=low, 1=medium, 2=high
+    let scatter = 0, opacityTarget = 1, angleTarget = 0;
+
+    if (attention >= 80) {
+      // high — sharp
+      scatter      = 0;
+      opacityTarget = 1.0;
+      angleTarget  = 0;
+    } else if (attention >= 40) {
+      // medium — slight drift
+      const frac = (attention - 40) / 40; // 0→1 as attention goes 40→80
+      const maxS = 14;
+      scatter      = maxS * (1 - frac);
+      opacityTarget = lerp(0.55, 0.9, frac);
+      angleTarget  = lerp(4, 0, frac);
+    } else {
+      // low — heavy scatter
+      const frac = attention / 40; // 0→1 as attention goes 0→40
+      scatter      = lerp(35, 14, frac);
+      opacityTarget = lerp(0.15, 0.55, frac);
+      angleTarget  = lerp(18, 4, frac);
+    }
+
+    // sinusoidal jitter based on per-particle seed
+    const jx = scatter * Math.sin(t * this.jitterFreq + this.seed);
+    const jy = scatter * Math.cos(t * this.jitterFreq * 0.7 + this.seed + 1.2);
+    this.targetX = this.baseX + jx;
+    this.targetY = this.baseY + jy;
+    this.targetAngle = angleTarget * Math.sin(t * this.jitterFreq * 0.5 + this.seed);
+    this.targetOpacity = opacityTarget;
+
+    // smooth interpolation
+    const speed = 0.12;
+    this.x      = lerp(this.x, this.targetX, speed);
+    this.y      = lerp(this.y, this.targetY, speed);
+    this.angle  = lerp(this.angle, this.targetAngle, speed);
+    this.opacity= lerp(this.opacity, this.targetOpacity, speed);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  BUILD DIGIT GRID
+// ═══════════════════════════════════════════════════════════════
+function buildDigits() {
+  const text  = state.text || ' ';
+  const rows  = textToBinaryRows(text);
+  const sz    = state.charSize;
+  const pad   = Math.round(sz * 0.3);
+  const colW  = sz + pad;
+  const rowH  = sz * 1.6;
+
+  // layout: each character stacks 8 binary digits vertically,
+  // characters are spread horizontally
+  const cw    = canvas.width;
+  const ch    = canvas.height;
+  const totalW= rows.length * colW;
+  const totalH= 8 * rowH;
+  const startX= (cw - totalW) / 2 + colW / 2;
+  const startY= (ch - totalH) / 2 + rowH / 2;
+
+  const digits = [];
+
+  rows.forEach((row, ci) => {
+    row.binary.split('').forEach((bit, bi) => {
+      const bx = startX + ci * colW;
+      const by = startY + bi * rowH;
+      digits.push(new DigitParticle(bit, bx, by, ci, bi, bit === '1'));
+    });
+  });
+
+  state.digits = digits;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  DRAW
+// ═══════════════════════════════════════════════════════════════
+function getDigitColor(particle) {
+  if (!state.colorByBit) return '#00ff88';
+  // '1' → accent green, '0' → dim cyan
+  return particle.isOne ? '#00ff88' : '#007a88';
+}
+
+function drawRawBinary() {
+  // draw raw text→binary legend at bottom
+  const text = state.text;
+  const rows = textToBinaryRows(text);
+  const sz   = 10;
+  const x0   = 20;
+  let y      = canvas.height - 28;
+
+  ctx.save();
+  ctx.font = `${sz}px 'Courier New', monospace`;
+  ctx.fillStyle = 'rgba(0,200,255,0.45)';
+  let xCursor = x0;
+  rows.forEach(r => {
+    if (r.char === ' ') { xCursor += sz * 5; return; }
+    const label = `${r.char}=${r.binary}`;
+    ctx.fillText(label, xCursor, y);
+    xCursor += ctx.measureText(label).width + 12;
+  });
+  ctx.restore();
+}
+
+function draw(time) {
+  const { width: cw, height: ch } = canvas;
+
+  // fade trail
+  ctx.fillStyle = 'rgba(8,12,16,0.35)';
+  ctx.fillRect(0, 0, cw, ch);
+
+  const att = state.attention;
+  const sz  = state.charSize;
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  state.digits.forEach(d => {
+    d.update(att, time);
+
+    ctx.save();
+    ctx.translate(d.x, d.y);
+    ctx.rotate(d.angle * Math.PI / 180);
+    ctx.globalAlpha = clamp(d.opacity, 0, 1);
+
+    const color = getDigitColor(d);
+    ctx.shadowBlur  = att > 70 ? 6 : 2;
+    ctx.shadowColor = color;
+    ctx.fillStyle   = color;
+    ctx.font = `${sz}px 'Courier New', monospace`;
+    ctx.fillText(d.bit, 0, 0);
+
+    ctx.restore();
+  });
+
+  ctx.restore();
+
+  if (state.showRaw) drawRawBinary();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  ATTENTION UPDATE (from detector)
+// ═══════════════════════════════════════════════════════════════
+async function runDetection() {
+  if (!state.webcamActive || !state.model || video.readyState < 2) return;
+
+  try {
+    const predictions = await state.model.estimateFaces(video, false);
+
+    if (predictions.length > 0) {
+      const face = predictions[0];
+      // probability: how confident the model is that this is a face
+      const prob = face.probability ? face.probability[0] : 0.8;
+
+      // Use bounding box size as secondary signal:
+      // a face that's large in the frame is closer → more engaged
+      const [x1, y1] = face.topLeft;
+      const [x2, y2] = face.bottomRight;
+      const boxW = x2 - x1;
+      const boxH = y2 - y1;
+      const faceArea = (boxW * boxH) / (320 * 240); // normalized 0-1
+
+      // blend probability with face size
+      const rawAtt = clamp(prob * 100 * 0.7 + faceArea * 100 * 0.3, 0, 100);
+      state.rawAttention = rawAtt;
+    } else {
+      // no face → attention drifts down
+      state.rawAttention = Math.max(0, state.rawAttention - 8);
+    }
+  } catch (e) {
+    // ignore detection errors silently
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  MAIN LOOP
+// ═══════════════════════════════════════════════════════════════
+let detectionThrottle = 0;
+
+function loop(time) {
+  requestAnimationFrame(loop);
+
+  // resize canvas if needed
+  const parent = canvas.parentElement;
+  if (canvas.width !== parent.clientWidth || canvas.height !== parent.clientHeight) {
+    canvas.width  = parent.clientWidth;
+    canvas.height = parent.clientHeight;
+    state.needsRebuild = true;
+  }
+
+  // rebuild digit layout
+  if (state.needsRebuild || state.lastText !== state.text) {
+    buildDigits();
+    state.lastText   = state.text;
+    state.needsRebuild = false;
+  }
+
+  // throttle detection to ~10fps
+  if (time - detectionThrottle > 100) {
+    detectionThrottle = time;
+    runDetection();
+  }
+
+  // if webcam isn't active, use manual slider
+  if (!state.webcamActive) {
+    state.rawAttention = parseInt(slider.value, 10);
+  }
+
+  // smooth attention
+  state.attention = lerp(state.attention, state.rawAttention, 0.08);
+
+  // update UI
+  const attInt = Math.round(state.attention);
+  attVal.textContent  = attInt;
+  meterFill.style.width = attInt + '%';
+
+  // meter color + state label
+  if (attInt >= 80) {
+    meterFill.style.background = '#00ff88';
+    attState.className = 'meter-state state-high';
+    attState.textContent = 'FOCUSED';
+  } else if (attInt >= 40) {
+    meterFill.style.background = '#00c8ff';
+    attState.className = 'meter-state state-medium';
+    attState.textContent = 'DRIFTING';
+  } else {
+    meterFill.style.background = '#ff6b35';
+    attState.className = 'meter-state state-low';
+    attState.textContent = 'UNFOCUSED';
+  }
+
+  draw(time);
+
+  // FPS counter
+  state.frameCount++;
+  if (time - state.fpsTime > 1000) {
+    fpsBadge.textContent = state.frameCount + ' fps';
+    state.frameCount = 0;
+    state.fpsTime = time;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  WEBCAM & MODEL
+// ═══════════════════════════════════════════════════════════════
+function setStatus(msg, type = '') {
+  statusEl.textContent = msg;
+  statusEl.className = type;
+}
+
+async function loadModel() {
+  setStatus('loading blazeface model…');
+  try {
+    state.model = await blazeface.load();
+    state.modelLoaded = true;
+    setStatus('model ready', 'ok');
+  } catch (e) {
+    setStatus('model load failed: ' + e.message, 'err');
+  }
+}
+
+async function startWebcam() {
+  if (!state.modelLoaded) {
+    setStatus('loading model first…');
+    await loadModel();
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: 320, height: 240, facingMode: 'user' },
+      audio: false,
+    });
+    state.stream = stream;
+    video.srcObject = stream;
+    await video.play();
+
+    state.webcamActive = true;
+    btnCam.textContent = '⏹ stop webcam';
+    btnCam.classList.add('active');
+    btnCam.classList.remove('error');
+    setStatus('webcam active — look at screen', 'ok');
+
+  } catch (e) {
+    btnCam.classList.add('error');
+    btnCam.textContent = '⚠ webcam denied';
+    setStatus('webcam denied — use slider below', 'err');
+  }
+}
+
+function stopWebcam() {
+  if (state.stream) {
+    state.stream.getTracks().forEach(t => t.stop());
+    state.stream = null;
+  }
+  video.srcObject = null;
+  state.webcamActive = false;
+  state.rawAttention = parseInt(slider.value, 10);
+  btnCam.textContent = '▶ start webcam';
+  btnCam.classList.remove('active', 'error');
+  setStatus('webcam stopped', '');
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  EVENT LISTENERS
+// ═══════════════════════════════════════════════════════════════
+btnCam.addEventListener('click', () => {
+  if (state.webcamActive) stopWebcam();
+  else startWebcam();
+});
+
+textInput.addEventListener('input', () => {
+  state.text = textInput.value || ' ';
+  state.needsRebuild = true;
+});
+
+slider.addEventListener('input', () => {
+  if (!state.webcamActive) {
+    state.rawAttention = parseInt(slider.value, 10);
+  }
+});
+
+sizeUp.addEventListener('click', () => {
+  state.charSize = Math.min(32, state.charSize + 2);
+  sizeVal.textContent = state.charSize;
+  state.needsRebuild = true;
+});
+sizeDown.addEventListener('click', () => {
+  state.charSize = Math.max(8, state.charSize - 2);
+  sizeVal.textContent = state.charSize;
+  state.needsRebuild = true;
+});
+
+function setupToggle(el, key) {
+  el.addEventListener('click', () => {
+    state[key] = !state[key];
+    el.classList.toggle('on', state[key]);
+  });
+}
+setupToggle(togRaw,   'showRaw');
+setupToggle(togColor, 'colorByBit');
+setupToggle(togSnap,  'gridSnap');
+
+// rebuild when window resizes
+window.addEventListener('resize', () => { state.needsRebuild = true; });
+
+// ═══════════════════════════════════════════════════════════════
+//  BOOT
+// ═══════════════════════════════════════════════════════════════
+(async function init() {
+  // size canvas immediately
+  canvas.width  = canvas.parentElement.clientWidth;
+  canvas.height = canvas.parentElement.clientHeight;
+
+  // fill with background
+  ctx.fillStyle = '#080c10';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  buildDigits();
+
+  // kick off render loop
+  requestAnimationFrame(loop);
+
+  // preload model in background (non-blocking)
+  setStatus('loading blazeface model…');
+  loadModel();
+})();
+</script>
+</body>
+</html>
